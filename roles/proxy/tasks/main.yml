@@ -1,0 +1,36 @@
+- name: Installer Nginx et OpenSSL
+  apt:
+    name:
+      - nginx
+      - openssl
+    state: present
+    update_cache: yes
+
+- name: Générer certificat SSL auto-signé
+  command: >
+    openssl req -new -nodes -x509
+    -subj "/CN={{ proxy_domain }}"
+    -days 365
+    -keyout {{ ssl_key_path }}
+    -out {{ ssl_cert_path }}
+  args:
+    creates: "{{ ssl_cert_path }}"
+
+- name: Désactiver le site par défaut de Nginx
+  file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Restart Nginx
+
+- name: Déployer configuration Nginx
+  template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/sites-available/proxy.conf
+  notify: Restart Nginx
+
+- name: Activer configuration proxy
+  file:
+    src: /etc/nginx/sites-available/proxy.conf
+    dest: /etc/nginx/sites-enabled/proxy.conf
+    state: link
+  notify: Restart Nginx

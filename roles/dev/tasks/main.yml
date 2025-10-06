@@ -1,0 +1,152 @@
+# ----------------------------
+# Docker install
+# ----------------------------
+- name: Installer dépendances Docker
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - software-properties-common
+    state: present
+    update_cache: yes
+
+- name: Installer Docker
+  apt:
+    name: docker.io
+    state: present
+
+# ----------------------------
+# Réseau Docker
+# ----------------------------
+- name: Créer réseau Docker Dolibarr
+  docker_network:
+    name: dolibarr-dev
+    state: present
+
+# ----------------------------
+# Répertoires hôte
+# ----------------------------
+- name: Créer répertoires pour Dolibarr
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /srv/dolibarr/conf
+    - /srv/dolibarr/releases
+    - /srv/dolibarr/releases/init
+    - /srv/dolibarr/apache
+    - /srv/dolibarr/documents
+
+# ----------------------------
+# Déployer conf.php
+# ----------------------------
+- name: Déployer conf.php Dolibarr
+  template:
+    src: conf.php.j2
+    dest: /srv/dolibarr/conf/conf.php
+    owner: www-data
+    group: www-data
+    mode: '0640'
+
+# ----------------------------
+# Déployer conf Apache
+# ----------------------------
+- name: Déployer conf Apache Dolibarr
+  template:
+    src: dolibarr.conf.j2
+    dest: /srv/dolibarr/apache/dolibarr.conf
+    owner: root
+    group: root
+    mode: '0644'
+
+# ----------------------------
+# Lancer conteneur Dolibarr
+# ----------------------------
+- name: Lancer conteneur Dolibarr
+  docker_container:
+    name: dolibarr
+    image: dolibarr/dolibarr:{{ dolibarr_version_dev }}
+    state: started
+    restart_policy: always
+    ports:
+      - "80:80"
+    volumes:
+      - /srv/dolibarr:/var/www/dolibarr
+      - /srv/dolibarr/apache/dolibarr.conf:/etc/apache2/sites-enabled/000-default.conf
+      - /srv/dolibarr/documents:/var/www/documents
+    env:
+      DOLI_DB_HOST: "{{ database_ip }}"
+      DOLI_DB_NAME: "{{ mysql_dolibarr_dev_db }}"
+      DOLI_DB_USER: "{{ mysql_dolibarr_dev_user }}"
+      DOLI_DB_PASSWORD: "{{ mysql_dolibarr_dev_password }}"
+      DOLI_URL_ROOT: "{{ dolibarr_url_dev_root }}"
+      DOLI_ADMIN_LOGIN: "{{ dolibarr_admin_user }}"
+      DOLI_ADMIN_PASSWORD: "{{ dolibarr_admin_password }}"
+      DOLI_COMPANY_NAME: "{{ dolibarr_company_name }}"
+      DOLI_COMPANY_COUNTRYCODE: "{{ dolibarr_company_countrycode }}"
+      DOLI_INSTALL_AUTO: "1"
+
+# ----------------------------
+# Initialiser init/ (htdocs + scripts)
+# ----------------------------
+- name: Copier htdocs depuis le conteneur
+  shell: docker cp dolibarr:/var/www/html/. /srv/dolibarr/releases/init/htdocs
+  args:
+    creates: /srv/dolibarr/releases/init/htdocs/index.php
+
+- name: Copier scripts depuis le conteneur
+  shell: docker cp dolibarr:/var/www/scripts /srv/dolibarr/releases/init/scripts
+  args:
+    creates: /srv/dolibarr/releases/init/scripts
+
+# ----------------------------
+# Créer symlink current -> init
+# ----------------------------
+- name: Supprimer /srv/dolibarr/current s'il existe déjà
+  file:
+    path: /srv/dolibarr/current
+    state: absent
+
+- name: Créer symlink current vers init
+  file:
+    src: releases/init
+    dest: /srv/dolibarr/current
+    state: link
+
+# ----------------------------
+# Copier conf.php dans current/conf/
+# ----------------------------
+- name: Copier conf.php dans current
+  copy:
+    src: /srv/dolibarr/conf/conf.php
+    dest: /srv/dolibarr/current/htdocs/conf/conf.php
+    owner: www-data
+    group: www-data
+    mode: '0640'
+    remote_src: true
+
+# ----------------------------
+# Fixer permissions pour www-data
+# ----------------------------
+- name: Corriger permissions Dolibarr
+  file:
+    path: "{{ item }}"
+    owner: www-data
+    group: www-data
+    recurse: yes
+  loop:
+    - /srv/dolibarr/releases/init
+    - /srv/dolibarr/documents
+
+# ----------------------------
+# Résolution GitLab dans /etc/hosts
+# ----------------------------
+- name: Forcer la résolution GitLab dans /etc/hosts
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '.*\s+{{ domain_name | regex_escape }}$'
+    line: "{{ gitlab_ip }}   {{ domain_name }}"
+    state: present
+    backrefs: yes

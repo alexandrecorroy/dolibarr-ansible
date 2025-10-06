@@ -1,0 +1,50 @@
+- name: Installer dépendances système
+  apt:
+    name:
+      - git
+      - curl
+      - unzip
+      - python3
+      - python3-pip
+      - make
+    state: present
+    update_cache: yes
+
+- name: Vider le dossier du projet Ansible de déploiement
+  file:
+    path: /home/ubuntu/managenment-ansible
+    state: absent
+
+
+- name: Créer le dossier du projet Ansible de déploiement
+  file:
+    path: /home/ubuntu/managenment-ansible
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: '0755'
+
+- name: Déployer le projet Ansible de gestion des versions
+  copy:
+    src: "../ansible-management/"
+    dest: "/home/ubuntu/managenment-ansible/"
+    owner: ubuntu
+    group: ubuntu
+    mode: '0755'
+
+- name: Installer Ansible via apt
+  apt:
+    name: ansible
+    state: present
+
+- name: Télécharger Terraform
+  get_url:
+    url: "https://releases.hashicorp.com/terraform/{{ terraform_version }}/terraform_{{ terraform_version }}_linux_amd64.zip"
+    dest: /tmp/terraform.zip
+
+- name: Décompresser Terraform
+  unarchive:
+    src: /tmp/terraform.zip
+    dest: /usr/local/bin/
+    remote_src: yes
+  notify: Fix Terraform permissions

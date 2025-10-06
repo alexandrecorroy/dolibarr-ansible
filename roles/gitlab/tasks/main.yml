@@ -1,0 +1,260 @@
+# roles/gitlab/tasks/main.yml
+
+# ----------------------------
+# Docker install
+# ----------------------------
+
+- name: Installer dépendances Docker
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - software-properties-common
+    state: present
+    update_cache: yes
+
+- name: Installer Docker
+  apt:
+    name: docker.io
+    state: present
+
+- name: Ajouter l’utilisateur ubuntu au groupe docker
+  user:
+    name: ubuntu
+    groups: docker
+    append: yes
+
+# ----------------------------
+# GitLab CE container
+# ----------------------------
+
+- name: Créer répertoires GitLab
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - /srv/gitlab/config
+    - /srv/gitlab/logs
+    - /srv/gitlab/data
+
+- name: Créer réseau docker gitlab
+  docker_network:
+    name: gitlab-net
+    state: present
+
+- name: Lancer conteneur GitLab CE
+  docker_container:
+    name: gitlab
+    image: gitlab/gitlab-ce:latest
+    state: started
+    restart_policy: always
+    hostname: "{{ domain_name }}"
+    networks:
+      - name: gitlab-net
+    ports:
+      - "80:80"
+      - "443:443"
+      - "2222:22"
+    env:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url "{{ gitlab_external_url }}"
+        gitlab_rails['initial_root_password'] = "{{ gitlab_root_password }}"
+        gitlab_rails['gitlab_shell_ssh_port'] = 2222
+        gitlab_rails['smtp_enable'] = true
+        gitlab_rails['smtp_address'] = "{{ gitlab_smtp_address }}"
+        gitlab_rails['smtp_port'] = {{ gitlab_smtp_port }}
+        gitlab_rails['smtp_user_name'] = "{{ gitlab_smtp_user }}"
+        gitlab_rails['smtp_password'] = "{{ gitlab_smtp_password }}"
+        gitlab_rails['smtp_domain'] = "{{ gitlab_smtp_domain }}"
+        gitlab_rails['smtp_authentication'] = "{{ gitlab_smtp_authentication_login }}"
+    volumes:
+      - /srv/gitlab/config:/etc/gitlab
+      - /srv/gitlab/logs:/var/log/gitlab
+      - /srv/gitlab/data:/var/opt/gitlab
+
+- name: Attendre que GitLab réponde (max 5 minutes)
+  uri:
+    url: "{{ gitlab_internal_url }}/users/sign_in"
+    method: GET
+    status_code: 200
+  register: gitlab_ping
+  retries: 10
+  delay: 15
+  until: gitlab_ping.status == 200
+
+
+# --- Créer ou régénérer un Personal Access Token root ---
+- name: Créer PAT root dans le conteneur
+  command: >
+    docker exec gitlab gitlab-rails runner
+    "user = User.find_by_username('root');
+     pat = user.personal_access_tokens.find_by(name: 'ansible-root-token');
+     pat&.revoke!;
+     token = user.personal_access_tokens.create!(
+       name: 'ansible-root-token',
+       scopes: [:api],
+       expires_at: 1.year.from_now
+     );
+     puts token.token"
+  register: root_pat_output
+  changed_when: root_pat_output.rc == 0
+
+- name: Sauvegarder le token root
+  set_fact:
+    gitlab_root_token: "{{ root_pat_output.stdout }}"
+
+
+# ----------------------------
+# API config
+# ----------------------------
+
+- name: Désactiver l'inscription publique
+  uri:
+    url: "{{ gitlab_internal_url }}/api/v4/application/settings"
+    method: PUT
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_root_token }}"
+    body_format: json
+    body:
+      signup_enabled: false
+  register: signup_settings
+  changed_when: signup_settings.status == 200
+
+- name: Créer utilisateur {{ gitlab_new_user_username }}
+  uri:
+    url: "{{ gitlab_internal_url }}/api/v4/users"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_root_token }}"
+    body_format: json
+    body:
+      name: "{{ gitlab_new_user_name }}"
+      username: "{{ gitlab_new_user_username }}"
+      email: "{{ gitlab_new_user_email }}"
+      password: "{{ gitlab_new_user_password }}"
+      skip_confirmation: true
+      admin: "{{ gitlab_new_user_admin | default(false) }}"
+  register: new_user_output
+  failed_when: new_user_output.status not in [201, 409]
+  changed_when: new_user_output.status == 201
+
+# ----------------------------
+# GitLab Runner container
+# ----------------------------
+
+- name: Créer répertoire runner
+  file:
+    path: /srv/gitlab-runner
+    state: directory
+    mode: '0755'
+
+- name: Lancer conteneur GitLab Runner
+  docker_container:
+    name: gitlab-runner
+    image: gitlab/gitlab-runner:latest
+    state: started
+    restart_policy: always
+    networks:
+      - name: gitlab-net
+    volumes:
+      - /srv/gitlab-runner:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+
+# ----------------------------
+# Créer runners via API (auth tokens)
+# ----------------------------
+
+- name: Créer runner Docker via API
+  uri:
+    url: "{{ gitlab_internal_url }}/api/v4/user/runners"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_root_token }}"
+    body_format: json
+    body:
+      description: "{{ gitlab_runner_description_docker }}"
+      runner_type: "instance_type"
+    status_code: 201
+  register: docker_runner_output
+
+- name: Créer runner Shell via API
+  uri:
+    url: "{{ gitlab_internal_url }}/api/v4/user/runners"
+    method: POST
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_root_token }}"
+    body_format: json
+    body:
+      description: "{{ gitlab_runner_description_shell }}"
+      runner_type: "instance_type"
+    status_code: 201
+  register: shell_runner_output
+
+# ----------------------------
+# Enregistrer runners avec gitlab-runner register
+# ----------------------------
+
+- name: Enregistrer Runner Docker
+  command: >
+    docker exec -i gitlab-runner gitlab-runner register
+    --non-interactive
+    --url {{ gitlab_external_url }}
+    --token {{ docker_runner_output.json.token }}
+    --executor {{ gitlab_runner_executor_docker }}
+    --docker-image "{{ gitlab_runner_image_docker }}"
+    --description "{{ gitlab_runner_description_docker }}"
+  args:
+    creates: /srv/gitlab-runner/config_docker_done
+
+- name: Marquer runner docker comme enregistré
+  file:
+    path: /srv/gitlab-runner/config_docker_done
+    state: touch
+
+- name: Enregistrer Runner Shell
+  command: >
+    docker exec -i gitlab-runner gitlab-runner register
+    --non-interactive
+    --url {{ gitlab_external_url }}
+    --token {{ shell_runner_output.json.token }}
+    --executor {{ gitlab_runner_executor_shell }}
+    --description "{{ gitlab_runner_description_shell }}"
+  args:
+    creates: /srv/gitlab-runner/config_shell_done
+
+- name: Marquer runner shell comme enregistré
+  file:
+    path: /srv/gitlab-runner/config_shell_done
+    state: touch
+
+# ----------------------------
+# Configurer tags via API
+# ----------------------------
+
+- name: Configurer tags Runner Docker
+  uri:
+    url: "{{ gitlab_internal_url }}/api/v4/runners/{{ docker_runner_output.json.id }}"
+    method: PUT
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_root_token }}"
+    body_format: json
+    body:
+      tag_list: "{{ gitlab_runner_tags_docker.split(',') }}"
+      run_untagged: true
+      locked: false
+    status_code: 200
+
+- name: Configurer tags Runner Shell
+  uri:
+    url: "{{ gitlab_internal_url }}/api/v4/runners/{{ shell_runner_output.json.id }}"
+    method: PUT
+    headers:
+      PRIVATE-TOKEN: "{{ gitlab_root_token }}"
+    body_format: json
+    body:
+      tag_list: "{{ gitlab_runner_tags_shell.split(',') }}"
+      run_untagged: true
+      locked: false
+    status_code: 200

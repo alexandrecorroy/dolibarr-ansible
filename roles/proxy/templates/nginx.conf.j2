@@ -1,0 +1,121 @@
+# Interdire acces via ip
+server {
+    listen 80 default_server;
+    listen 443 ssl default_server;
+    server_name _;
+
+    ssl_certificate {{ ssl_cert_path }};
+    ssl_certificate_key {{ ssl_key_path }};
+
+    return 444;
+}
+
+# Redirection HTTP vers HTTPS
+server {
+    listen 80;
+    server_name {{ domain_name }};
+
+    return 301 https://{{ domain_name }}$request_uri;
+}
+
+# Serveur HTTPS principal
+server {
+    listen 443 ssl;
+    server_name {{ domain_name }};
+
+    ssl_certificate {{ ssl_cert_path }};
+    ssl_certificate_key {{ ssl_key_path }};
+
+    # Page par défaut Nginx
+    root /var/www/html;
+    index index.html index.htm index.nginx-debian.html;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Sécurité de base
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Content-Security-Policy "default-src 'self' 'unsafe-inline' data: https:;" always;
+
+    # Logs
+    access_log /var/log/nginx/proxy_access.log;
+    error_log  /var/log/nginx/proxy_error.log;
+
+    # GitLab (upload max 2G)
+    location /gitlab/ {
+        client_max_body_size 2G;
+
+        proxy_pass http://gitlab_backend/gitlab/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Dolibarr Dev (upload max 10M)
+    location /dev/ {
+        client_max_body_size 10M;
+
+        proxy_pass http://dev_backend/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Dolibarr Test (upload max 10M)
+    location /test/ {
+        client_max_body_size 10M;
+
+        proxy_pass http://test_backend/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # PhpMyAdmin (upload max 10M)
+    location /phpmyadmin/ {
+        client_max_body_size 10M;
+
+        proxy_pass http://db_backend/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /qualitopios/ {
+        client_max_body_size 10M;
+        proxy_pass http://qualitopios_backend/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+# Backends
+upstream gitlab_backend {
+    server {{ gitlab_ip }};
+}
+
+upstream dev_backend {
+    server {{ dev_ip }};
+}
+
+upstream test_backend {
+    server {{ test_ip }};
+}
+
+upstream db_backend {
+    server {{ database_ip }};
+}
+
+upstream qualitopios_backend {
+    server {{ qualitopios_ip }};
+}

@@ -1,0 +1,4 @@
+- name: Fix Terraform permissions
+  file:
+    path: /usr/local/bin/terraform
+    mode: '0755'

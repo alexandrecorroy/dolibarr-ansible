@@ -1,0 +1,4 @@
+releases_path: /srv/dolibarr/releases
+current_path: /srv/dolibarr/current
+repo_url: "http://oauth2:{{ gitlab_pat }}@{{ gitlab_url }}/gitlab/xxx/erp.git"
+keep_releases: 5

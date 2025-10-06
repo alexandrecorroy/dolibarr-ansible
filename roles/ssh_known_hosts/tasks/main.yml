@@ -1,0 +1,7 @@
+- name: Supprimer anciennes clés SSH
+  known_hosts:
+    path: "~/.ssh/known_hosts"
+    name: "{{ hostvars[item].ansible_host | default(item) }}"
+    state: absent
+  loop: "{{ groups['vms'] }}"
+  delegate_to: localhost

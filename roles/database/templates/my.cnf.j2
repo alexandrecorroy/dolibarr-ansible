@@ -1,0 +1,11 @@
+[mysqld]
+bind-address = 0.0.0.0
+
+# Optimisations
+innodb_buffer_pool_size = {{ mysql_buffer_pool_size }}
+innodb_log_file_size = {{ mysql_log_file_size }}
+max_connections = {{ mysql_max_connections }}
+
+# Logs
+slow_query_log = 1
+slow_query_log_file = /var/log/mysql/slow.log

@@ -1,0 +1,33 @@
+- name: Rollback Dolibarr
+  hosts: target
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Lister les releases triées par date
+      shell: "ls -1dt {{ releases_path }}/release-*"
+      register: releases
+      changed_when: false
+
+    - name: Vérifier qu’il y a au moins 2 releases
+      fail:
+        msg: "Pas assez de releases disponibles pour rollback"
+      when: releases.stdout_lines | length < 2
+
+    - name: Sélectionner la release précédente
+      set_fact:
+        previous_release: "{{ releases.stdout_lines[1] | basename }}"
+
+    - name: Supprimer l’ancien lien current s’il existe
+      file:
+        path: "{{ current_path }}"
+        state: absent
+
+    - name: Créer un lien symbolique relatif vers la release précédente
+      command: ln -sfn "releases/{{ previous_release }}" "{{ current_path }}"
+      args:
+        chdir: /srv/dolibarr
+
+    - name: Afficher la release rollbackée
+      debug:
+        msg: "Rollback effectué → {{ previous_release }}"

@@ -1,0 +1,95 @@
+# ----------------------------
+# MySQL
+# ----------------------------
+mysql_root_password: "RootPass123!"
+
+# Utilisateur admin
+mysql_admin_user: "admin_ansible"
+mysql_admin_password: "admin_pass"
+
+# mysql exporter
+mysql_exporter_user: "mysqld_exporter"
+mysql_exporter_password: "mysqld_exporter_pass"
+
+# BDD Dolibarr
+mysql_dolibarr_dev_db: "dolibarr_dev"
+mysql_dolibarr_test_db: "dolibarr_test"
+
+# Utilisateurs Dolibarr
+mysql_dolibarr_dev_user: "dolibarr_dev_user"
+mysql_dolibarr_test_user: "dolibarr_test_user"
+
+# Mots de passe Dolibarr
+mysql_dolibarr_dev_password: "dev_pass"
+mysql_dolibarr_test_password: "test_pass"
+
+# MySQL Conf
+mysql_buffer_pool_size: "4G"
+mysql_log_file_size: "1G"
+mysql_max_connections: 200
+mysql_backup_dir: "/var/backups/mysql"
+mysql_backup_retention_days: 7
+
+# ----------------------------
+# GitLab
+# ----------------------------
+gitlab_external_url: "http://{{ domain_name }}/gitlab"
+gitlab_internal_url: "http://localhost/gitlab"
+gitlab_registry_url: "http://registry.{{ domain_name }}"
+gitlab_root_password: "root_pass"
+
+# GitLab new user
+gitlab_new_user_name: "Jean Dupont"
+gitlab_new_user_username: "jdupont"
+gitlab_new_user_email: "jean.dupont@example.com"
+gitlab_new_user_password: "jdupont"
+gitlab_new_user_admin: false 
+
+# GitLab runner docker
+gitlab_runner_description_docker: "Runner-docker"
+gitlab_runner_executor_docker: "docker"
+gitlab_runner_image_docker: "docker:28.4"
+gitlab_runner_tags_docker: "docker"
+
+# GitLab runner shell
+gitlab_runner_description_shell: "Runner-shell"
+gitlab_runner_executor_shell: "shell"
+gitlab_runner_tags_shell: "shell"
+
+# GitLab smtp
+gitlab_smtp_address: "smtp.example.com"
+gitlab_smtp_port: 587
+gitlab_smtp_user: "gitlab@example.com"
+gitlab_smtp_password: "SuperSecretPass"
+gitlab_smtp_domain: "example.com"
+gitlab_smtp_authentication_login: "login"
+
+# ----------------------------
+# Management
+# ----------------------------
+terraform_version: "1.13.2"
+
+# ----------------------------
+# Proxy
+# ----------------------------
+proxy_domain: "proxy.local"
+ssl_cert_path: "/etc/nginx/ssl.crt"
+ssl_key_path: "/etc/nginx/ssl.key"
+
+# ----------------------------
+# Dolibarr
+# ----------------------------
+dolibarr_admin_user: "admin"
+dolibarr_admin_password: "admin"
+dolibarr_company_name: "XXX"
+dolibarr_company_countrycode: "FR"
+
+# dev
+dolibarr_version_dev: "22.0.1"
+dolibarr_dev_path: "/dev"
+dolibarr_url_dev_root: "https://{{ domain_name }}/dev"
+
+# test
+dolibarr_version_test: "22.0.1"
+dolibarr_test_path: "/test"
+dolibarr_url_test_root: "https://{{ domain_name }}/test"

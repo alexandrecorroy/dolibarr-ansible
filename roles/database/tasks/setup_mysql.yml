@@ -1,0 +1,115 @@
+---
+# Sécurisation MySQL
+- name: Supprimer les utilisateurs anonymes
+  community.mysql.mysql_user:
+    name: ''
+    host_all: true
+    state: absent
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+    column_case_sensitive: false
+
+- name: Désactiver les connexions root distantes
+  community.mysql.mysql_user:
+    name: root
+    host: "{{ item }}"
+    state: absent
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+    column_case_sensitive: false
+  loop:
+    - "{{ ansible_hostname }}"
+    - "::1"
+    - "127.0.0.1"
+    - "%"
+  when: item != 'localhost'
+
+- name: Supprimer la base de test
+  community.mysql.mysql_db:
+    name: test
+    state: absent
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+
+# Créer utilisateur admin pour Ansible
+- name: Créer utilisateur admin_ansible
+  community.mysql.mysql_user:
+    name: "{{ mysql_admin_user }}"
+    password: "{{ mysql_admin_password }}"
+    host: "%"
+    priv: "*.*:ALL,GRANT"
+    state: present
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+    column_case_sensitive: false
+
+# Créer utilisateur pour Prometheus exporter
+- name: Créer utilisateur Prometheus exporter (global privileges)
+  community.mysql.mysql_user:
+    name: "{{ mysql_exporter_user }}"
+    password: "{{ mysql_exporter_password }}"
+    host: "localhost"
+    priv: "*.*:PROCESS,REPLICATION CLIENT"
+    state: present
+    login_user: "{{ mysql_admin_user }}"
+    login_password: "{{ mysql_admin_password }}"
+    column_case_sensitive: false
+
+- name: Ajouter SELECT sur performance_schema au Prometheus exporter
+  community.mysql.mysql_user:
+    name: "{{ mysql_exporter_user }}"
+    password: "{{ mysql_exporter_password }}"
+    host: "localhost"
+    priv: "performance_schema.*:SELECT"
+    append_privs: true
+    state: present
+    login_user: "{{ mysql_admin_user }}"
+    login_password: "{{ mysql_admin_password }}"
+    column_case_sensitive: false
+
+# Configurer prometheus exporter pour utiliser son compte
+- name: Créer fichier credentials prometheus exporter
+  copy:
+    dest: /etc/mysql/{{ mysql_exporter_user }}.cnf
+    owner: prometheus
+    group: prometheus
+    mode: '0600'
+    content: |
+      [client]
+      user={{ mysql_exporter_user }}
+      password={{ mysql_exporter_password }}
+  notify: Restart MySQL
+
+# Bases Dolibarr
+- name: Créer base Dolibarr Dev
+  community.mysql.mysql_db:
+    name: "{{ mysql_dolibarr_dev_db }}"
+    state: present
+    login_user: "{{ mysql_admin_user }}"
+    login_password: "{{ mysql_admin_password }}"
+
+- name: Créer base Dolibarr Test
+  community.mysql.mysql_db:
+    name: "{{ mysql_dolibarr_test_db }}"
+    state: present
+    login_user: "{{ mysql_admin_user }}"
+    login_password: "{{ mysql_admin_password }}"
+
+# Utilisateurs Dolibarr
+- name: Créer utilisateur Dolibarr Dev
+  community.mysql.mysql_user:
+    name: "{{ mysql_dolibarr_dev_user }}"
+    password: "{{ mysql_dolibarr_dev_password }}"
+    priv: "{{ mysql_dolibarr_dev_db }}.*:ALL"
+    host: "%"
+    state: present
+    login_user: "{{ mysql_admin_user }}"
+    login_password: "{{ mysql_admin_password }}"
+    column_case_sensitive: false
+
+- name: Créer utilisateur Dolibarr Test
+  community.mysql.mysql_user:
+    name: "{{ mysql_dolibarr_test_user }}"
+    password: "{{ mysql_dolibarr_test_password }}"
+    priv: "{{ mysql_dolibarr_test_db }}.*:ALL"
+    host: "%"
+    state: present
+    login_user: "{{ mysql_admin_user }}"
+    login_password: "{{ mysql_admin_password }}"
+    column_case_sensitive: false

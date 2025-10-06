@@ -1,0 +1,36 @@
+
+# Suppression des hôtes connus -> à décommenter en cas de régénaration des VMs
+# - hosts: localhost
+#   gather_facts: no
+#   roles:
+#     - ssh_known_hosts
+
+- hosts: proxy
+  become: yes
+  roles:
+    - proxy
+
+- hosts: database
+  become: yes
+  roles:
+    - database
+
+- hosts: gitlab
+  become: yes
+  roles:
+    - gitlab
+
+- hosts: management
+  become: yes
+  roles:
+    - management
+
+- hosts: dev
+  become: yes
+  roles:
+    - dev
+
+- hosts: test
+  become: yes
+  roles:
+    - test

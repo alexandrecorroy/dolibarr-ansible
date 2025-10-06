@@ -1,0 +1,18 @@
+- name: Restart MySQL
+  service:
+    name: mysql
+    state: restarted
+
+- name: Restart Apache
+  service:
+    name: apache2
+    state: restarted
+
+- name: Restart mysqld_exporter
+  service:
+    name: prometheus-mysqld-exporter
+    state: restarted
+    enabled: yes
+
+- name: Reload systemd
+  command: systemctl daemon-reload

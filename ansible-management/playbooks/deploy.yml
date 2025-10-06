@@ -1,0 +1,83 @@
+- name: Déployer Dolibarr
+  hosts: target
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Vérifier que le dossier des releases existe
+      file:
+        path: "{{ releases_path }}"
+        state: directory
+        mode: "0755"
+
+    - name: Générer un préfixe de release basé sur la date du jour
+      set_fact:
+        release_prefix: "release-{{ lookup('pipe', 'date +%Y%m%d') }}"
+
+    - name: Récupérer les releases existantes aujourd’hui
+      shell: "ls -1 {{ releases_path }} | grep {{ release_prefix }} || true"
+      register: todays_releases
+      changed_when: false
+
+    - name: Définir le suffixe de la nouvelle release
+      set_fact:
+        release_suffix: >-
+          {% if todays_releases.stdout_lines | length > 0 %}
+          {{ (todays_releases.stdout_lines
+              | map('regex_replace', '^' ~ release_prefix ~ '-', '')
+              | map('int')
+              | max) + 1 }}
+          {% else %}
+          1
+          {% endif %}
+
+    - name: Définir le nom de la nouvelle release
+      set_fact:
+        release_name: "{{ release_prefix }}-{{ '%03d' | format(release_suffix | int) }}"
+
+    - name: Nom de la release 
+      debug:
+        msg: "Nom de la release: {{ release_name }}"
+
+    - name: Cloner le dépôt GitLab dans le dossier de release
+      git:
+        repo: "{{ repo_url }}"
+        dest: "{{ releases_path }}/{{ release_name }}"
+        version: "{{ branch }}"
+        force: yes
+      environment:
+        GIT_SSL_NO_VERIFY: "true"
+
+    - name: Appliquer les droits www-data:www-data sur la release
+      file:
+        path: "{{ releases_path }}/{{ release_name }}"
+        owner: www-data
+        group: www-data
+        recurse: true
+
+    - name: Copier conf.php partagé vers la nouvelle release
+      copy:
+        src: /srv/dolibarr/conf/conf.php
+        dest: "{{ releases_path }}/{{ release_name }}/htdocs/conf/conf.php"
+        owner: www-data
+        group: www-data
+        mode: "0640"
+        remote_src: true
+
+    - name: Supprimer l’ancien lien current s’il existe
+      file:
+        path: "{{ current_path }}"
+        state: absent
+
+    - name: Créer un lien symbolique relatif vers la nouvelle release
+      command: ln -sfn "releases/{{ release_name }}" "{{ current_path }}"
+      args:
+        chdir: /srv/dolibarr
+
+    - name: Nettoyer les anciennes releases (conserver les {{ keep_releases }} dernières)
+      shell: "ls -1dt {{ releases_path }}/release-* | tail -n +{{ keep_releases | int + 1 }} | xargs rm -rf"
+      ignore_errors: true
+
+    - name: Afficher la release déployée
+      debug:
+        msg: "Déploiement terminé sur {{ inventory_hostname }} → {{ release_name }}"

@@ -1,0 +1,91 @@
+- name: Installer MySQL, phpMyAdmin et dépendances
+  apt:
+    name:
+      - mysql-server
+      - phpmyadmin
+      - apache2
+      - libapache2-mod-php
+      - prometheus-mysqld-exporter
+      - python3-pymysql
+    state: present
+    update_cache: yes
+
+- name: Déployer configuration MySQL
+  template:
+    src: my.cnf.j2
+    dest: /etc/mysql/mysql.conf.d/mysqld.cnf
+  notify: Restart MySQL
+
+- name: Configurer MySQL et créer bases/users
+  import_tasks: setup_mysql.yml
+
+- name: Désactiver le site Apache par défaut
+  file:
+    path: /etc/apache2/sites-enabled/000-default.conf
+    state: absent
+  notify: Restart Apache
+
+- name: Supprimer la conf par défaut de phpMyAdmin
+  file:
+    path: /etc/apache2/conf-enabled/phpmyadmin.conf
+    state: absent
+  notify: Restart Apache
+
+- name: Déployer configuration Apache phpMyAdmin
+  template:
+    src: phpmyadmin-apache.conf.j2
+    dest: /etc/apache2/conf-available/phpmyadmin.conf
+  notify: Restart Apache
+
+- name: Activer configuration phpMyAdmin
+  file:
+    src: /etc/apache2/conf-available/phpmyadmin.conf
+    dest: /etc/apache2/conf-enabled/phpmyadmin.conf
+    state: link
+  notify: Restart Apache
+
+- name: Configurer PmaAbsoluteUri dans phpMyAdmin
+  lineinfile:
+    path: /etc/phpmyadmin/config.inc.php
+    regexp: "^[ \\t]*\\$cfg\\['PmaAbsoluteUri'\\]"
+    line: "$cfg['PmaAbsoluteUri'] = '/phpmyadmin';"
+    insertafter: EOF
+  notify: Restart Apache
+
+- name: Créer répertoire de sauvegardes MySQL
+  file:
+    path: "{{ mysql_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Déployer cron job de backup MySQL
+  copy:
+    dest: /etc/cron.daily/mysql-backup
+    mode: '0755'
+    content: |
+      #!/bin/bash
+      mysqldump --all-databases --user={{ mysql_admin_user }} --password={{ mysql_admin_password }} > {{ mysql_backup_dir }}/all-databases-$(date +\%F).sql
+      find {{ mysql_backup_dir }} -type f -mtime +{{ mysql_backup_retention_days }} -delete
+
+
+# Prometheus mysqld_exporter override
+- name: Créer dossier override systemd pour prometheus-mysqld-exporter
+  file:
+    path: /etc/systemd/system/prometheus-mysqld-exporter.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: override systemd pour prometheus-mysqld-exporter
+  copy:
+    dest: /etc/systemd/system/prometheus-mysqld-exporter.service.d/override.conf
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=/usr/bin/prometheus-mysqld-exporter --config.my-cnf=/etc/mysql/{{ mysql_exporter_user }}.cnf --web.listen-address=0.0.0.0:9104 --web.telemetry-path=/metrics
+  notify:
+    - Reload systemd
+    - Restart mysqld_exporter
